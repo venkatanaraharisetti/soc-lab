@@ -1,0 +1,21 @@
+SOC lab log export
+Exported (UTC): 2026-12-19T21:10:57Z
+Lab host:       soc-lab
+Lines per file: last 200
+
+SHA256 of each exported file:
+567f9d7ac3edf1b0b824532b1deba4dc3444a7853558e0f6344696dc62d16697  ./suricata/eve-alerts.json
+62f4f69d276c97ead2b9b6e8796129aac0beeb5a4c8fe0c14f04d8f93768877d  ./suricata/fast.log
+305fc96618124bd3fbc6707e60d347adeb4ec5d3d7687ce318f0403af540092f  ./wazuh/alerts.json
+3632d702ec3aec940248d15be7631a541474076af6e07cba909492f7b053c315  ./zeek/conn.log
+12454d4f085aa914e6a7f534530d8ff11be3adc9c8491c32dcc757fa5c60696a  ./zeek/dns.log
+4374b38518760c99012ace640da4b54b0fdd53657f18b61c8ecf8d38afe23957  ./zeek/ssl.log
+
+Line counts:
+    157 ./suricata/eve-alerts.json
+    157 ./suricata/fast.log
+    200 ./wazuh/alerts.json
+     70 ./zeek/conn.log
+    137 ./zeek/dns.log
+     15 ./zeek/ssl.log
+    736 total

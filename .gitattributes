@@ -1,0 +1,6 @@
+*.sh   text eol=lf
+wsl/soc text eol=lf
+*.ps1  text eol=crlf
+*.bat  text eol=crlf
+*.pdf  binary
+logs/** -text

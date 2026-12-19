@@ -1,0 +1,32 @@
+# ---- never publish ----
+CREDENTIALS*
+*credential*
+*.env
+*.key
+*.pem
+*.pfx
+*.p12
+**/secrets/
+
+# ---- installers and third-party binaries (download them again; see README) ----
+*.msi
+*.zip
+*.exe
+windows/Sysmon/
+windows/old-agent-backup/
+windows/sysmonconfig.xml
+
+# ---- local tooling (large, rebuildable) ----
+sigma-venv/
+sigma-rules/
+__pycache__/
+*.pyc
+
+# ---- test leftovers ----
+ticketing/Tickets/SOC-TEST-*
+
+# ---- OS / editor ----
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/

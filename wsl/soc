@@ -1,0 +1,75 @@
+#!/bin/bash
+# soc - quick views into the SOC lab (Wazuh, Sysmon via Wazuh, Suricata, Zeek)
+# Install:  sudo install -m 755 soc /usr/local/bin/soc      Usage:  soc help
+N=${2:-20}
+A=/var/ossec/logs/alerts/alerts.json
+EVE=/var/log/suricata/eve.json
+Z=/opt/zeek/logs/current
+[ "$(id -u)" -eq 0 ] || exec sudo "$0" "$@"
+clean() { sed -E 's/\\+"/"/g; s/\\{2,}/\\/g'; }   # Windows paths arrive double-escaped
+
+case "$1" in
+status)
+  for s in wazuh-indexer wazuh-manager wazuh-dashboard suricata zeek velociraptor_server elasticsearch kibana; do
+    printf "%-22s %s\n" "$s" "$(systemctl is-active $s)"; done
+  echo; /var/ossec/bin/agent_control -l | grep ID ;;
+urls)
+  echo "Wazuh dashboard   https://localhost"
+  echo "Velociraptor GUI  https://localhost:8889"
+  echo "Kibana            http://localhost:5601"
+  echo "Logins: C:\\Users\\Venkata\\Claud\\soc-lab\\CREDENTIALS-lab.txt" ;;
+alerts)   # last N Wazuh alerts, any source
+  tail -n 2000 $A | jq -r '[.timestamp[0:19], "L\(.rule.level)", .agent.name, .rule.id, .rule.description] | @tsv' | tail -n $N | clean | column -t -s $'\t' ;;
+high)     # alerts level >= 7
+  tail -n 20000 $A | jq -r 'select(.rule.level>=7) | [.timestamp[0:19], "L\(.rule.level)", .agent.name, .rule.id, .rule.description] | @tsv' | tail -n $N | clean | column -t -s $'\t' ;;
+top)      # most frequent rules
+  tail -n 20000 $A | jq -r '"\(.rule.id)\tL\(.rule.level)\t\(.rule.description)"' | sort | uniq -c | sort -rn | head -n $N ;;
+sysmon)   # Sysmon events from Windows (as Wazuh alerts)
+  tail -n 20000 $A | jq -r 'select(.data.win.system.providerName=="Microsoft-Windows-Sysmon") |
+    [.timestamp[0:19], "EID \(.data.win.system.eventID)", .rule.id, (.data.win.eventdata.image // "-"), ((.data.win.eventdata.commandLine // .data.win.eventdata.queryName // .data.win.eventdata.targetFilename // .data.win.eventdata.destinationIp // "-")[0:90])] | @tsv' \
+    | tail -n $N | clean | column -t -s $'\t' ;;
+suricata) # Suricata IDS alerts straight from eve.json
+  tail -n 50000 $EVE | jq -r 'select(.event_type=="alert") | [.timestamp[0:19], "sev\(.alert.severity)", "\(.src_ip):\(.src_port // "")", "\(.dest_ip):\(.dest_port // "")", .alert.signature] | @tsv' | tail -n $N | column -t -s $'\t' ;;
+suricata-events) # counts of every Suricata record type
+  tail -n 50000 $EVE | jq -r .event_type | sort | uniq -c | sort -rn ;;
+zeek)     # zeek <log> [N]   log = conn dns http ssl files weird notice ...
+  L=${2:-conn}; N=${3:-20}; F=$Z/$L.log
+  [ -f "$F" ] || { echo "No $F. Available:"; ls $Z; exit 1; }
+  case $L in
+    conn) jq -r '[(.ts|todate), .proto, "\(.["id.orig_h"]):\(.["id.orig_p"])", "\(.["id.resp_h"]):\(.["id.resp_p"])", (.service // "-"), (.duration // 0 | tostring | .[0:6]), "\(.orig_bytes // 0)/\(.resp_bytes // 0)", .conn_state] | @tsv' $F ;;
+    dns)  jq -r '[(.ts|todate), .["id.orig_h"], (.query // "-"), (.qtype_name // "-"), ((.answers // []) | join(",") | .[0:60])] | @tsv' $F ;;
+    http) jq -r '[(.ts|todate), .["id.orig_h"], .method // "-", "\(.host // "")\(.uri // "")", (.status_code // "-" | tostring), (.user_agent // "-" | .[0:40])] | @tsv' $F ;;
+    ssl)  jq -r '[(.ts|todate), .["id.orig_h"], .["id.resp_h"], (.server_name // "-"), (.version // "-")] | @tsv' $F ;;
+    *)    jq -c . $F ;;
+  esac | tail -n $N | column -t -s $'\t' ;;
+follow)   # live stream of new Wazuh alerts
+  tail -n 0 -F $A | jq -r --unbuffered '[.timestamp[0:19], "L\(.rule.level)", .agent.name, .rule.id, .rule.description] | @tsv' | clean ;;
+search)   # soc search <text>  - grep all alerts, show summary
+  grep -i -- "$2" $A | tail -n 30 | jq -r '[.timestamp[0:19], "L\(.rule.level)", .agent.name, .rule.id, .rule.description] | @tsv' | clean | column -t -s $'\t' ;;
+rules)    # edit custom Wazuh rules, then validate + restart
+  ${EDITOR:-nano} /var/ossec/etc/rules/local_rules.xml && "$0" reload ;;
+reload)   # validate Wazuh config/rules and restart the manager
+  if /var/ossec/bin/wazuh-analysisd -t; then systemctl restart wazuh-manager && echo "wazuh-manager restarted OK"; else echo "Rule/config ERROR - not restarted"; fi ;;
+logtest)  # interactive rule tester: paste a log line, see decoder + rule
+  /var/ossec/bin/wazuh-logtest ;;
+suricata-rules) # edit custom Suricata rules, then test + reload
+  ${EDITOR:-nano} /etc/suricata/rules/local.rules && suricata -T -c /etc/suricata/suricata.yaml && systemctl restart suricata && echo "suricata reloaded OK" ;;
+*)
+  cat <<HELP
+soc status              services + Wazuh agents
+soc urls                dashboard addresses
+soc alerts [N]          last N Wazuh alerts (all sources)
+soc high [N]            alerts with level >= 7
+soc top [N]             most frequent alert rules
+soc sysmon [N]          Windows Sysmon events (via Wazuh)
+soc suricata [N]        Suricata IDS alerts
+soc suricata-events     Suricata record types (alert, dns, http, tls, flow...)
+soc zeek <log> [N]      Zeek log: conn | dns | http | ssl | files | weird ...
+soc follow              live stream of new alerts (Ctrl+C to stop)
+soc search <text>       search all alerts for text (IP, process, rule id)
+soc rules               edit custom Wazuh rules -> validate -> restart
+soc reload              validate Wazuh rules and restart manager
+soc logtest             interactive Wazuh rule tester
+soc suricata-rules      edit custom Suricata rules -> test -> reload
+HELP
+esac
